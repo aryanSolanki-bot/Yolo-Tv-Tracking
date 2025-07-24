@@ -236,6 +236,23 @@ class InstanceSegmentationFragment : Fragment() {
                             binding.imageOverlay.setImageBitmap(it.second)
                         }
                     }
+                    requireActivity().runOnUiThread {
+                        binding.tvPreProcess.text =
+                            getString(
+                                R.string.interface_time_value,
+                                success.preProcessTime.toString()
+                            )
+                        binding.tvInterfaceTime.text =
+                            getString(
+                                R.string.interface_time_value,
+                                success.interfaceTime.toString()
+                            )
+                        binding.tvPostProcess.text =
+                            getString(
+                                R.string.interface_time_value,
+                                success.postProcessTime.toString()
+                            )
+                    }
 
                     imageProxy.close()
                 },

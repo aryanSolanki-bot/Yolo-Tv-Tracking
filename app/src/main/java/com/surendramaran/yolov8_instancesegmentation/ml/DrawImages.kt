@@ -138,53 +138,53 @@ class DrawImages(private val context: Context) {
             }
         }
 
-        val canvas = Canvas(overlay)
-
-        val boxPaint = Paint().apply {
-            color = ContextCompat.getColor(context, overlayColorResId)
-            strokeWidth = 4F
-            style = Paint.Style.STROKE
-        }
-
-        val box = segmentationResult.box
-
-        val left = (box.x1 * width).toInt()
-        val top = (box.y1 * height).toInt()
-        val right = (box.x2 * width).toInt()
-        val bottom = (box.y2 * height).toInt()
-
-        canvas.drawRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat(), boxPaint)
-
-        val textBackgroundPaint = Paint().apply {
-            color = ContextCompat.getColor(context, overlayColorResId)
-            style = Paint.Style.FILL
-        }
-
-        val textPaint = Paint().apply {
-            color = Color.WHITE
-            style = Paint.Style.FILL
-            textSize = 24f
-        }
-
-        val bounds = android.graphics.Rect()
-        textPaint.getTextBounds(box.clsName, 0, box.clsName.length, bounds)
-
-        val textWidth = bounds.width()
-        val textHeight = bounds.height()
-        val padding = 8
-
-        canvas.drawRect(
-            left.toFloat(),
-            top.toFloat() - textHeight - 2 * padding,
-            left + textWidth + 2 * padding.toFloat(),
-            top.toFloat(),
-            textBackgroundPaint
-        )
-        canvas.drawText(box.clsName, left.toFloat() + padding, top.toFloat() - padding.toFloat(), textPaint)
+//        val canvas = Canvas(overlay)
+//
+//        val boxPaint = Paint().apply {
+//            color = ContextCompat.getColor(context, overlayColorResId)
+//            strokeWidth = 4F
+//            style = Paint.Style.STROKE
+//        }
+//
+//        val box = segmentationResult.box
+//
+//        val left = (box.x1 * width).toInt()
+//        val top = (box.y1 * height).toInt()
+//        val right = (box.x2 * width).toInt()
+//        val bottom = (box.y2 * height).toInt()
+//
+//        canvas.drawRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat(), boxPaint)
+//
+//        val textBackgroundPaint = Paint().apply {
+//            color = ContextCompat.getColor(context, overlayColorResId)
+//            style = Paint.Style.FILL
+//        }
+//
+//        val textPaint = Paint().apply {
+//            color = Color.WHITE
+//            style = Paint.Style.FILL
+//            textSize = 24f
+//        }
+//
+//        val bounds = android.graphics.Rect()
+//        textPaint.getTextBounds(box.clsName, 0, box.clsName.length, bounds)
+//
+//        val textWidth = bounds.width()
+//        val textHeight = bounds.height()
+//        val padding = 8
+//
+//        canvas.drawRect(
+//            left.toFloat(),
+//            top.toFloat() - textHeight - 2 * padding,
+//            left + textWidth + 2 * padding.toFloat(),
+//            top.toFloat(),
+//            textBackgroundPaint
+//        )
+//        canvas.drawText(box.clsName, left.toFloat() + padding, top.toFloat() - padding.toFloat(), textPaint)
     }
 
     private fun applyTransparentOverlayColor(color: Int): Int {
-        val alpha = 96
+        val alpha = 180
         val red = Color.red(color)
         val green = Color.green(color)
         val blue = Color.blue(color)
