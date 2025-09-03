@@ -29,26 +29,28 @@ class DrawImages(private val context: Context) {
     fun invoke(original: Bitmap, success: Success, isSeparateOut: Boolean, isMaskOut: Boolean) : List<Pair<Bitmap, Bitmap?>> {
         if (isSeparateOut) {
              if (isMaskOut) {
-                 return success.results.map { Pair(maskOut(original, it.mask), null) }
+                 return listOf()
+//                 return success.results.map { Pair(maskOut(original,), null) }
             } else {
                 val results = success.results
                 if (results.isEmpty()) {
                     return emptyList()
                 }
 
-                val width = results.first().mask[0].size
-                val height = results.first().mask.size
+//                val width = results.first().mask[0].size
+//                val height = results.first().mask.size
 
                 return success.results.map {
-                    val new = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    val new = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
                     applyTransparentOverlay(context, new, it, R.color.overlay_pink)
                     Pair(original, new)
                 }
             }
         } else {
             if (isMaskOut) {
-                val list = success.results.map { it.mask }.toTypedArray()
-                return listOf(Pair(maskOut(original, list.combineMasks()), null))
+//                val list = success.results.map { it.mask }.toTypedArray()
+//                return listOf(Pair(maskOut(original, list.combineMasks()), null))
+                return listOf()
             } else {
                 val results = success.results
                 if (results.isEmpty()) {
@@ -60,10 +62,10 @@ class DrawImages(private val context: Context) {
                     colorPairs[it.box.cls] = getNextColor()
                 }
 
-                val width = results.first().mask[0].size
-                val height = results.first().mask.size
+                /*val width = results.first().mask[0].size
+                val height = results.first().mask.size*/
 
-                val combined = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                val combined = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
 
                 results.forEach {
                     applyTransparentOverlay(context, combined, it, colorPairs[it.box.cls] ?: R.color.primary)
@@ -131,10 +133,10 @@ class DrawImages(private val context: Context) {
 
         for (y in 0 until height) {
             for (x in 0 until width) {
-                val maskValue = segmentationResult.mask[y][x]
-                if (maskValue > 0) {
-                    overlay.setPixel(x, y, applyTransparentOverlayColor(overlayColor))
-                }
+//                val maskValue = segmentationResult.mask[y][x]
+                overlay.setPixel(x, y, applyTransparentOverlayColor(overlayColor))
+//                if (maskValue > 0) {
+//                }
             }
         }
 

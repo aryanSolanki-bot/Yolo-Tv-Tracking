@@ -48,7 +48,7 @@
             android:layout_width="match_parent"
             android:layout_height="400dp"
             app:implementationMode="performance"
-            app:scaleType="fitCenter"/>
+            app:scaleType="fitCenter" />
         <androidx.appcompat.widget.AppCompatImageView
             android:id="@+id/imageOverlay"
             android:layout_width="match_parent"

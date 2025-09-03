@@ -1,37 +1,19 @@
 package com.surendramaran.yolov8_instancesegmentation.ui
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.ImageFormat
-import android.graphics.Matrix
-import android.graphics.RectF
-import android.graphics.SurfaceTexture
 import android.graphics.drawable.ColorDrawable
-import android.hardware.camera2.CameraAccessException
-import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
-import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
-import android.hardware.camera2.CameraMetadata
-import android.hardware.camera2.CaptureRequest
-import android.media.Image
-import android.media.ImageReader
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.HandlerThread
 import android.util.Log
-import android.util.Size
-import android.util.SparseIntArray
 import android.view.LayoutInflater
-import android.view.Surface
-import android.view.TextureView.SurfaceTextureListener
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -62,11 +44,10 @@ import com.surendramaran.yolov8_instancesegmentation.utils.Utils
 import com.surendramaran.yolov8_instancesegmentation.utils.Utils.addCarouselEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.util.Arrays
-import java.util.Collections
-import kotlin.math.max
+import java.time.LocalDateTime
 
 class InstanceSegmentationFragment : Fragment() {
+    private var count2 = 0;
     private var _binding: FragmentInstanceSegmentationBinding? = null
     private val binding get() = _binding!!
 
@@ -208,6 +189,7 @@ class InstanceSegmentationFragment : Fragment() {
         }, ContextCompat.getMainExecutor(requireContext()))
     }
 
+    private var count = 0;
     @SuppressLint("UnsafeOptInUsageError")
     private fun processCameraFrame(imageProxy: ImageProxy) {
         val rotationDegrees = imageProxy.imageInfo.rotationDegrees
@@ -215,6 +197,15 @@ class InstanceSegmentationFragment : Fragment() {
             imageProxy.close()
             return
         }
+        count++
+        if(count!=10) {
+            if(image!=null) {
+                imageProxy.close()
+            }
+            return
+        }
+        count=0
+        Log.e("Time:","Time on getting image:"+LocalDateTime.now().hour+":"+LocalDateTime.now().minute+":"+LocalDateTime.now().second+":::"+System.currentTimeMillis())
 
         val bitmap = Utils.toBitmap(image)
         val rotatedBitmap = Utils.rotateBitmap(bitmap, rotationDegrees.toFloat())

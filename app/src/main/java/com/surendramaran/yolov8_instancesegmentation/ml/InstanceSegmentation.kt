@@ -3,6 +3,7 @@ package com.surendramaran.yolov8_instancesegmentation.ml
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.util.Log
 import com.surendramaran.yolov8_instancesegmentation.ml.ImageUtils.scaleMask
 import com.surendramaran.yolov8_instancesegmentation.ml.ImageUtils.smooth
 import com.surendramaran.yolov8_instancesegmentation.ml.ImageUtils.toMask
@@ -74,7 +75,7 @@ class InstanceSegmentation(
 
         val inputShape = interpreter.getInputTensor(0)?.shape()
         val outputShape0 = interpreter.getOutputTensor(0)?.shape()
-        val outputShape1 = interpreter.getOutputTensor(1)?.shape()
+//        val outputShape1 = interpreter.getOutputTensor(1)?.shape()
 
         if (inputShape != null) {
             tensorWidth = inputShape[1]
@@ -92,17 +93,17 @@ class InstanceSegmentation(
             numElements = outputShape0[2]
         }
 
-        if (outputShape1 != null) {
-            if (outputShape1[1] == 32) {
-                masksNum = outputShape1[1]
-                xPoints = outputShape1[2]
-                yPoints = outputShape1[3]
-            } else {
-                xPoints = outputShape1[1]
-                yPoints = outputShape1[2]
-                masksNum = outputShape1[3]
-            }
-        }
+//        if (outputShape1 != null) {
+//            if (outputShape1[1] == 32) {
+//                masksNum = outputShape1[1]
+//                xPoints = outputShape1[2]
+//                yPoints = outputShape1[3]
+//            } else {
+//                xPoints = outputShape1[1]
+//                yPoints = outputShape1[2]
+//                masksNum = outputShape1[3]
+//            }
+//        }
     }
 
     fun close() {
@@ -111,8 +112,7 @@ class InstanceSegmentation(
 
     fun invoke(frame: Bitmap, smoothEdges: Boolean, onSuccess: (Success) -> Unit, onFailure: (String) -> Unit ) {
         if (tensorWidth == 0 || tensorHeight == 0
-            || numChannel == 0 || numElements == 0
-            || xPoints == 0 || yPoints == 0 || masksNum == 0) {
+            || numChannel == 0 || numElements == 0) {
             onFailure("Interpreter not initialized properly")
             return
         }
@@ -126,14 +126,14 @@ class InstanceSegmentation(
             OUTPUT_IMAGE_TYPE
         )
 
-        val maskProtoBuffer = TensorBuffer.createFixedSize(
-            intArrayOf(1, xPoints, yPoints, masksNum),
-            OUTPUT_IMAGE_TYPE
-        )
+//        val maskProtoBuffer = TensorBuffer.createFixedSize(
+//            intArrayOf(1, xPoints, yPoints, masksNum),
+//            OUTPUT_IMAGE_TYPE
+//        )
 
         val outputBuffer = mapOf<Int, Any>(
             0 to coordinatesBuffer.buffer.rewind(),
-            1 to maskProtoBuffer.buffer.rewind()
+//            1 to maskProtoBuffer.buffer.rewind()
         )
 
         preProcessTime = SystemClock.uptimeMillis() - preProcessTime
@@ -141,6 +141,7 @@ class InstanceSegmentation(
         var interfaceTime = SystemClock.uptimeMillis()
 
         interpreter.runForMultipleInputsOutputs(imageBuffer, outputBuffer)
+        Log.e("Model","Ran on 3rd frame");
 
         interfaceTime = SystemClock.uptimeMillis() - interfaceTime
 
@@ -151,12 +152,11 @@ class InstanceSegmentation(
             return
         }
 
-        val maskProto = reshapeMaskOutput(maskProtoBuffer.floatArray)
+//        val maskProto = reshapeMaskOutput(maskProtoBuffer.floatArray)
 
         val segmentationResults = bestBoxes.map {
             SegmentationResult(
                 box = it,
-                mask = getFinalMask(frame.width, frame.height, it, maskProto, smoothEdges)
             )
         }
 
@@ -170,33 +170,33 @@ class InstanceSegmentation(
         ))
     }
 
-    private fun getFinalMask(width: Int, height: Int, output0: Output0, output1: List<Array<FloatArray>>, smoothEdges: Boolean): Array<IntArray> {
-        val output1Copy = output1.clone()
-        val relX1 = output0.x1 * xPoints
-        val relY1 = output0.y1 * yPoints
-        val relX2 = output0.x2 * xPoints
-        val relY2 = output0.y2 * yPoints
-
-        val zero: Array<FloatArray> = Array(yPoints) { FloatArray(xPoints) { 0F } }
-        for ((index, proto) in output1Copy.withIndex()) {
-            for (y in 0 until yPoints) {
-                for (x in 0 until xPoints) {
-                    proto[y][x] *= output0.maskWeight[index]
-                    if (x + 1  > relX1 && x + 1 < relX2 && y + 1 > relY1 && y + 1 < relY2) {
-                        zero[y][x] += proto[y][x]
-                    }
-                }
-            }
-        }
-
-        var scaledMask = zero.toMask()
-        if (smoothEdges) {
-            val smoothHeight = ((height.toDouble() / width.toDouble()) * 640).toInt()
-            val smooth = scaledMask.scaleMask(640, smoothHeight)
-            scaledMask = smooth.smooth(smoothnessKernel)
-        }
-
-        return scaledMask.scaleMask(width, height)
+    private fun getFinalMask(width: Int, height: Int, output0: Output0, output1: List<Array<FloatArray>>, smoothEdges: Boolean) {
+//        val output1Copy = output1.clone()
+//        val relX1 = output0.x1 * xPoints
+//        val relY1 = output0.y1 * yPoints
+//        val relX2 = output0.x2 * xPoints
+//        val relY2 = output0.y2 * yPoints
+//
+//        val zero: Array<FloatArray> = Array(yPoints) { FloatArray(xPoints) { 0F } }
+//        for ((index, proto) in output1Copy.withIndex()) {
+//            for (y in 0 until yPoints) {
+//                for (x in 0 until xPoints) {
+//                    proto[y][x] *= output0.maskWeight[index]
+//                    if (x + 1  > relX1 && x + 1 < relX2 && y + 1 > relY1 && y + 1 < relY2) {
+//                        zero[y][x] += proto[y][x]
+//                    }
+//                }
+//            }
+//        }
+//
+//        var scaledMask = zero.toMask()
+//        if (smoothEdges) {
+//            val smoothHeight = ((height.toDouble() / width.toDouble()) * 640).toInt()
+//            val smooth = scaledMask.scaleMask(640, smoothHeight)
+//            scaledMask = smooth.smooth(smoothnessKernel)
+//        }
+//
+//        return scaledMask.scaleMask(width, height)
     }
 
     private fun reshapeMaskOutput(floatArray: FloatArray): List<Array<FloatArray>> {
@@ -238,6 +238,7 @@ class InstanceSegmentation(
                 val clsName = labels[maxIdx]
                 val cx = array[c] // 0
                 val cy = array[c + numElements] // 1
+                Log.e("Model1","Center x:"+cx+"  "+"Center y:"+cy)
                 val w = array[c + numElements * 2]
                 val h = array[c + numElements * 3]
                 val x1 = cx - (w/2F)
@@ -289,6 +290,9 @@ class InstanceSegmentation(
                     iterator.remove()
                 }
             }
+        }
+        for(c in selectedBoxes) {
+            Log.e("Model2","Center x:"+c.cx+"  "+"Center y:"+c.cy)
         }
 
         return selectedBoxes
