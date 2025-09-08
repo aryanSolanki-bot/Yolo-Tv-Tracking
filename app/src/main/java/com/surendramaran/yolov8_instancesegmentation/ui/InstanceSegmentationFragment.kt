@@ -215,18 +215,20 @@ class InstanceSegmentationFragment : Fragment() {
                 frame = rotatedBitmap,
                 smoothEdges = viewModel.isSmoothEdges,
                 onSuccess = { success ->
-                    val outputBitmap = drawImages.invoke(
-                        original = rotatedBitmap,
-                        success = success,
-                        isSeparateOut = viewModel.isSeparateOutChecked,
-                        isMaskOut = viewModel.isMaskOutChecked
-                    ).firstOrNull()
-
-                    outputBitmap?.let {
-                        requireActivity().runOnUiThread {
-                            binding.imageOverlay.setImageBitmap(it.second)
-                        }
-                    }
+//                    val outputBitmap = drawImages.invoke(
+//                        original = rotatedBitmap,
+//                        success = success,
+//                        isSeparateOut = viewModel.isSeparateOutChecked,
+//                        isMaskOut = viewModel.isMaskOutChecked
+//                    ).firstOrNull()
+//
+//                    outputBitmap?.let {
+//                        requireActivity().runOnUiThread {
+//                            binding.imageOverlay.setImageBitmap(it.second)
+//                        }
+//                    }
+                    count2++
+                    Log.d("Time:","Observation:"+count2+"Time on getting image:"+LocalDateTime.now().hour+":"+LocalDateTime.now().minute+":"+LocalDateTime.now().second+":::"+System.currentTimeMillis())
                     requireActivity().runOnUiThread {
                         binding.tvPreProcess.text =
                             getString(
