@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.surendramaran.yolov8_instancesegmentation.R
 
@@ -27,6 +28,7 @@ class DrawImages(private val context: Context) {
     }
 
     fun invoke(original: Bitmap, success: Success, isSeparateOut: Boolean, isMaskOut: Boolean) : List<Pair<Bitmap, Bitmap?>> {
+        Log.e("Model:","Check flags: isSeparateOut->"+isSeparateOut+" "+"isMaskOut:"+isMaskOut)
         if (isSeparateOut) {
              if (isMaskOut) {
                  return success.results.map { Pair(maskOut(original, it.mask), null) }
@@ -58,13 +60,13 @@ class DrawImages(private val context: Context) {
                 val colorPairs: MutableMap<Int, Int> = mutableMapOf()
                 results.forEach {
                     colorPairs[it.box.cls] = getNextColor()
+                    Log.e("Model:","Class info:"+it.box.cls+" "+"class name:"+it.box.clsName)
                 }
 
                 val width = results.first().mask[0].size
                 val height = results.first().mask.size
 
                 val combined = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-
                 results.forEach {
                     applyTransparentOverlay(context, combined, it, colorPairs[it.box.cls] ?: R.color.primary)
                 }

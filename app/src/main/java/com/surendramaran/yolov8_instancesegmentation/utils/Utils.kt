@@ -13,7 +13,6 @@ import android.graphics.YuvImage
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.Image
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Log
 import androidx.exifinterface.media.ExifInterface
@@ -23,6 +22,7 @@ import androidx.viewpager2.widget.MarginPageTransformer
 import androidx.viewpager2.widget.ViewPager2
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 
 object Utils {
 
@@ -175,6 +175,20 @@ object Utils {
         yuvImage.compressToJpeg(Rect(0, 0, image.width, image.height), 100, out)
         val imageBytes = out.toByteArray()
         return BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+    }
+
+    fun saveToDevice(context: Context?, bitmap: Bitmap, name: String) {
+        val sd = context?.cacheDir
+        val file = File(sd,name)
+        try {
+            val os = FileOutputStream(file)
+            bitmap.compress(Bitmap.CompressFormat.PNG,100,os)
+            os.flush()
+            os.close()
+            Log.e("Model:","Image saved"+sd?.absolutePath)
+        } catch (e:Exception) {
+            Log.e("Model:","Image not saved Exception:"+e)
+        }
     }
 
 }

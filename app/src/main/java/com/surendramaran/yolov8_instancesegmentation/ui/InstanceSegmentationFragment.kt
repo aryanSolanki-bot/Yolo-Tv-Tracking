@@ -1,37 +1,19 @@
 package com.surendramaran.yolov8_instancesegmentation.ui
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.ImageFormat
-import android.graphics.Matrix
-import android.graphics.RectF
-import android.graphics.SurfaceTexture
 import android.graphics.drawable.ColorDrawable
-import android.hardware.camera2.CameraAccessException
-import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
-import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
-import android.hardware.camera2.CameraMetadata
-import android.hardware.camera2.CaptureRequest
-import android.media.Image
-import android.media.ImageReader
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.HandlerThread
 import android.util.Log
-import android.util.Size
-import android.util.SparseIntArray
 import android.view.LayoutInflater
-import android.view.Surface
-import android.view.TextureView.SurfaceTextureListener
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -62,9 +44,6 @@ import com.surendramaran.yolov8_instancesegmentation.utils.Utils
 import com.surendramaran.yolov8_instancesegmentation.utils.Utils.addCarouselEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.util.Arrays
-import java.util.Collections
-import kotlin.math.max
 
 class InstanceSegmentationFragment : Fragment() {
     private var _binding: FragmentInstanceSegmentationBinding? = null
@@ -211,13 +190,21 @@ class InstanceSegmentationFragment : Fragment() {
     @SuppressLint("UnsafeOptInUsageError")
     private fun processCameraFrame(imageProxy: ImageProxy) {
         val rotationDegrees = imageProxy.imageInfo.rotationDegrees
+        Log.d("Model:","Camera frame obtained")
+        Log.w("Model:","Rotation degress:"+rotationDegrees)
         val image = imageProxy.image ?: run {
             imageProxy.close()
             return
         }
 
         val bitmap = Utils.toBitmap(image)
+//        Utils.saveToDevice(context, bitmap,"CameraFrame.png")
+
+        val totalDegrees = rotationDegrees
+        Log.d("Model:","initial bitmap before rotation:"+bitmap.height+"::"+bitmap.width)
+        binding.capturedFrame.setImageBitmap(bitmap)
         val rotatedBitmap = Utils.rotateBitmap(bitmap, rotationDegrees.toFloat())
+        Log.d("Model:","initial bitmap after rotation:"+rotatedBitmap.height+"::"+rotatedBitmap.width)
 
         lifecycleScope.launch(Dispatchers.Default) {
             instanceSegmentation?.invoke(
@@ -237,28 +224,49 @@ class InstanceSegmentationFragment : Fragment() {
                         }
                     }
                     requireActivity().runOnUiThread {
-                        binding.tvPreProcess.text =
+                        binding.preTime.text =
                             getString(
                                 R.string.interface_time_value,
-                                success.preProcessTime.toString()
+                                "Pre Processing Time:"+success.preProcessTime.toString()
                             )
-                        binding.tvInterfaceTime.text =
+                        binding.inferenceTime.text =
                             getString(
                                 R.string.interface_time_value,
-                                success.interfaceTime.toString()
+                                "Model Inference Time:"+success.interfaceTime.toString()
                             )
-                        binding.tvPostProcess.text =
+                        binding.postTime.text =
                             getString(
                                 R.string.interface_time_value,
-                                success.postProcessTime.toString()
+                                "Post Processing Time:"+success.postProcessTime.toString()
                             )
                     }
 
                     imageProxy.close()
                 },
-                onFailure = {
-                    Log.e("InstanceSegmentation", "Failed: $it")
+                onFailure = { it,getTime ->
+                    Log.e("Model:", "Failed: $it")
+                    requireActivity().runOnUiThread {
+                        binding.imageOverlay.setImageBitmap(null) // Clear the overlay
+                    }
                     imageProxy.close()
+                    Log.e("Model:","Logging clear output in live feed")
+                    requireActivity().runOnUiThread{
+                        binding.preTime.text =
+                            getString(
+                                R.string.interface_time_value,
+                                "Pre Processing Time:"+getTime.preProcessTime.toString()
+                            )
+                        binding.inferenceTime.text =
+                            getString(
+                                R.string.interface_time_value,
+                                "Model Inference Time:"+getTime.inferenceTime.toString()
+                            )
+                        binding.postTime.text =
+                            getString(
+                                R.string.interface_time_value,
+                               "Post Processing Time:"+getTime.postProcessTime.toString()
+                            )
+                    }
                 }
             )
         }
@@ -297,7 +305,7 @@ class InstanceSegmentationFragment : Fragment() {
                 frame = bitmap,
                 smoothEdges = viewModel.isSmoothEdges,
                 onSuccess = { processSuccessResult(bitmap, it) },
-                onFailure = { clearOutput(it) }
+                onFailure = { it,getTime -> clearOutput(it,getTime) }
             )
         }
     }
@@ -305,12 +313,12 @@ class InstanceSegmentationFragment : Fragment() {
     private fun processSuccessResult(original: Bitmap, success: Success) {
         requireActivity().runOnUiThread {
             binding.apply {
-                tvPreProcess.text =
-                    getString(R.string.interface_time_value, success.preProcessTime.toString())
-                tvInterfaceTime.text =
-                    getString(R.string.interface_time_value, success.interfaceTime.toString())
-                tvPostProcess.text =
-                    getString(R.string.interface_time_value, success.postProcessTime.toString())
+                preTime.text =
+                    getString(R.string.interface_time_value, "Pre Processing Time:"+success.preProcessTime.toString())
+                inferenceTime.text =
+                    getString(R.string.interface_time_value, "Model Inference Time:"+success.interfaceTime.toString())
+                postTime.text =
+                    getString(R.string.interface_time_value, "Post Processing Time:"+success.postProcessTime.toString())
             }
         }
 
@@ -327,16 +335,19 @@ class InstanceSegmentationFragment : Fragment() {
 
     }
 
-    private fun clearOutput(error: String) {
+    private fun clearOutput(error: String,success:GetTime) {
         requireActivity().runOnUiThread {
             binding.apply {
-                tvPreProcess.text = getString(R.string.empty_string)
-                tvInterfaceTime.text = getString(R.string.empty_string)
-                tvPostProcess.text = getString(R.string.empty_string)
+                preTime.text =
+                    getString(R.string.interface_time_value, "Pre Processing Time"+success.preProcessTime.toString())
+                inferenceTime.text =
+                    getString(R.string.interface_time_value, "Model Inference Time:"+success.inferenceTime.toString())
+                postTime.text =
+                    getString(R.string.interface_time_value, "Post Processing Time:"+success.postProcessTime.toString())
             }
+        }
             viewPagerAdapter.updateImages(mutableListOf())
             Toast.makeText(requireContext(), error, Toast.LENGTH_SHORT).show()
-        }
     }
 
     override fun onDestroy() {

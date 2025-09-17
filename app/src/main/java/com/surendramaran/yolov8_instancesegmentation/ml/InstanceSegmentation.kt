@@ -2,12 +2,18 @@ package com.surendramaran.yolov8_instancesegmentation.ml
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.os.SystemClock
+import android.graphics.Bitmap.Config
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.RectF
+import android.util.Log
 import com.surendramaran.yolov8_instancesegmentation.ml.ImageUtils.scaleMask
 import com.surendramaran.yolov8_instancesegmentation.ml.ImageUtils.smooth
 import com.surendramaran.yolov8_instancesegmentation.ml.ImageUtils.toMask
 import com.surendramaran.yolov8_instancesegmentation.ml.MetaData.extractNamesFromLabelFile
 import com.surendramaran.yolov8_instancesegmentation.ml.MetaData.extractNamesFromMetadata
+import com.surendramaran.yolov8_instancesegmentation.ui.GetTime
+import com.surendramaran.yolov8_instancesegmentation.utils.Utils
 import com.surendramaran.yolov8_instancesegmentation.utils.Utils.clone
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
@@ -17,13 +23,14 @@ import org.tensorflow.lite.support.common.ops.NormalizeOp
 import org.tensorflow.lite.support.image.ImageProcessor
 import org.tensorflow.lite.support.image.TensorImage
 import org.tensorflow.lite.support.tensorbuffer.TensorBuffer
+import java.lang.Float.min
 import java.nio.ByteBuffer
 
 class InstanceSegmentation(
     context: Context,
     modelPath: String,
     labelPath: String?,
-    private val smoothnessKernel: Int = 5,
+    private val smoothnessKernel: Int = 50,
     private val message: (String) -> Unit
 ) {
     private var interpreter: Interpreter
@@ -36,6 +43,7 @@ class InstanceSegmentation(
     private var xPoints = 0
     private var yPoints = 0
     private var masksNum = 0
+    private lateinit var context: Context
 
     private val imageProcessor = ImageProcessor.Builder()
         .add(NormalizeOp(INPUT_MEAN, INPUT_STANDARD_DEVIATION))
@@ -43,6 +51,7 @@ class InstanceSegmentation(
         .build()
 
     init {
+        val startTime = System.currentTimeMillis()
 
         /* Using GPU cause problems */
 
@@ -58,7 +67,7 @@ class InstanceSegmentation(
 
         val options = Interpreter.Options()
         options.setNumThreads(2)
-
+        this.context = context
         val model = FileUtil.loadMappedFile(context, modelPath)
         interpreter = Interpreter(model, options)
 
@@ -103,51 +112,78 @@ class InstanceSegmentation(
                 masksNum = outputShape1[3]
             }
         }
+        val endTime = System.currentTimeMillis()
+        Log.e("Init", "Time:" + (endTime - startTime))
     }
 
     fun close() {
         interpreter.close()
     }
 
-    fun invoke(frame: Bitmap, smoothEdges: Boolean, onSuccess: (Success) -> Unit, onFailure: (String) -> Unit ) {
+    fun invoke(
+        frame: Bitmap,
+        smoothEdges: Boolean,
+        onSuccess: (Success) -> Unit,
+        onFailure: (String, GetTime) -> Unit
+    ) {
         if (tensorWidth == 0 || tensorHeight == 0
             || numChannel == 0 || numElements == 0
-            || xPoints == 0 || yPoints == 0 || masksNum == 0) {
-            onFailure("Interpreter not initialized properly")
+            || xPoints == 0 || yPoints == 0 || masksNum == 0
+        ) {
+            onFailure(
+                "Interpreter not initialized properly",
+                GetTime(preProcessTime = 0, inferenceTime = 0, postProcessTime = 0)
+            )
             return
         }
+        Log.w("Model:", "Starting Pre-processing")
 
-        var preProcessTime = SystemClock.uptimeMillis()
+        var preProcessTime = System.currentTimeMillis()
 
         val imageBuffer = preProcess(frame)
+        Log.d("Model:", "Image buffer obtained")
+        Log.w("Model:", "PreProcessing Complete")
+
+        Log.w("Model:", "Creating Output Tensor")
 
         val coordinatesBuffer = TensorBuffer.createFixedSize(
-            intArrayOf(1 , numChannel, numElements),
+            intArrayOf(1, numChannel, numElements),
             OUTPUT_IMAGE_TYPE
         )
-
+        Log.d("Model:", "Output Tensor 1 - Coordinates Buffer created")
         val maskProtoBuffer = TensorBuffer.createFixedSize(
             intArrayOf(1, xPoints, yPoints, masksNum),
             OUTPUT_IMAGE_TYPE
         )
+        Log.d("Model:", "Output Tensor 2 - Mask Buffer created")
 
         val outputBuffer = mapOf<Int, Any>(
             0 to coordinatesBuffer.buffer.rewind(),
             1 to maskProtoBuffer.buffer.rewind()
         )
+        Log.d("Model:", "Created Map of Output Tensor")
 
-        preProcessTime = SystemClock.uptimeMillis() - preProcessTime
+        preProcessTime = System.currentTimeMillis() - preProcessTime
+        Log.e("Model:", "Time taken for pre processing:" + preProcessTime)
 
-        var interfaceTime = SystemClock.uptimeMillis()
-
+        Log.w("Model:", "Passing Input data and Output Map to Model")
+        var interfaceTime = System.currentTimeMillis()
+        Log.w("Model:", "Executing TFLITE Model")
         interpreter.runForMultipleInputsOutputs(imageBuffer, outputBuffer)
+        Log.w("Model:", "Execution Complete")
+        interfaceTime = System.currentTimeMillis() - interfaceTime
+        Log.e("Model:", "Time taken for execution:" + interfaceTime)
 
-        interfaceTime = SystemClock.uptimeMillis() - interfaceTime
-
-        var postProcessTime = SystemClock.uptimeMillis()
+        Log.w("Model:", "Starting Post-Processing")
+        var postProcessTime = System.currentTimeMillis()
 
         val bestBoxes = bestBox(coordinatesBuffer.floatArray) ?: run {
-            onFailure("No object detected")
+            onFailure("No object detected", GetTime(
+                preProcessTime = preProcessTime,
+                inferenceTime = interfaceTime,
+                postProcessTime = 0
+            )
+            )
             return
         }
 
@@ -160,42 +196,75 @@ class InstanceSegmentation(
             )
         }
 
-        postProcessTime = SystemClock.uptimeMillis() - postProcessTime
+        postProcessTime = System.currentTimeMillis() - postProcessTime
+        Log.w("Model:", "Post-Processing Complete")
+        Log.e("Model:", "Time taken for post-processing:" + postProcessTime)
 
-        onSuccess(Success(
-            preProcessTime = preProcessTime,
-            interfaceTime = interfaceTime,
-            postProcessTime = postProcessTime,
-            results =  segmentationResults
-        ))
+        onSuccess(
+            Success(
+                preProcessTime = preProcessTime,
+                interfaceTime = interfaceTime,
+                postProcessTime = postProcessTime,
+                results = segmentationResults,
+            )
+        )
     }
 
-    private fun getFinalMask(width: Int, height: Int, output0: Output0, output1: List<Array<FloatArray>>, smoothEdges: Boolean): Array<IntArray> {
+    private fun getFinalMask(
+        width: Int,
+        height: Int,
+        output0: Output0,
+        output1: List<Array<FloatArray>>,
+        smoothEdges: Boolean
+    ): Array<IntArray> {
         val output1Copy = output1.clone()
         val relX1 = output0.x1 * xPoints
         val relY1 = output0.y1 * yPoints
         val relX2 = output0.x2 * xPoints
         val relY2 = output0.y2 * yPoints
+        Log.w("OutputList:", "xPoints:" + xPoints)
+        Log.w("OutputList:", "yPoints:" + yPoints)
 
         val zero: Array<FloatArray> = Array(yPoints) { FloatArray(xPoints) { 0F } }
         for ((index, proto) in output1Copy.withIndex()) {
             for (y in 0 until yPoints) {
                 for (x in 0 until xPoints) {
                     proto[y][x] *= output0.maskWeight[index]
-                    if (x + 1  > relX1 && x + 1 < relX2 && y + 1 > relY1 && y + 1 < relY2) {
+                    if (x + 1 > relX1 && x + 1 < relX2 && y + 1 > relY1 && y + 1 < relY2) {
                         zero[y][x] += proto[y][x]
                     }
                 }
             }
         }
+        Log.d("OutputList:", "s:" + zero.size.toString())
 
         var scaledMask = zero.toMask()
+        Log.d("OutputList:", "after zero:" + zero.size.toString())
         if (smoothEdges) {
             val smoothHeight = ((height.toDouble() / width.toDouble()) * 640).toInt()
             val smooth = scaledMask.scaleMask(640, smoothHeight)
             scaledMask = smooth.smooth(smoothnessKernel)
         }
 
+        var mask = scaledMask.scaleMask(width, height)
+        val height = mask.size
+        val width = mask[0].size
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val maskValue = mask[y][x]
+                val color = if (maskValue > 0) {
+                    // If the mask value is > 0, set the pixel to the desired color
+                    Color.RED
+                } else {
+                    // Otherwise, set it to fully transparent
+                    Color.TRANSPARENT
+                }
+                bitmap.setPixel(x, y, color)
+            }
+        }
+//        Utils.saveToDevice(context, bitmap, "Final Mask.png")
         return scaledMask.scaleMask(width, height)
     }
 
@@ -205,17 +274,19 @@ class InstanceSegmentation(
             val array = Array(xPoints) { FloatArray(xPoints) { 0F } }
             for (c in 0 until xPoints) {
                 for (r in 0 until yPoints) {
-                    array[r][c] = floatArray[ masksNum * yPoints * r + masksNum * c + mask]
+                    array[r][c] = floatArray[masksNum * yPoints * r + masksNum * c + mask]
                 }
             }
             all.add(array)
+        }
+        for (c in all) {
+            Log.w("OutputBuffer:", "list:" + c.size)
         }
         return all
     }
 
 
-
-    private fun bestBox(array: FloatArray) : List<Output0>? {
+    private fun bestBox(array: FloatArray): List<Output0>? {
 
         val output0List = mutableListOf<Output0>()
 
@@ -225,7 +296,7 @@ class InstanceSegmentation(
             var currentInd = 4
             var arrayIdx = c + numElements * currentInd
 
-            while (currentInd < (numChannel - masksNum)){
+            while (currentInd < (numChannel - masksNum)) {
                 if (array[arrayIdx] > maxConf) {
                     maxConf = array[arrayIdx]
                     maxIdx = currentInd - 4
@@ -240,17 +311,17 @@ class InstanceSegmentation(
                 val cy = array[c + numElements] // 1
                 val w = array[c + numElements * 2]
                 val h = array[c + numElements * 3]
-                val x1 = cx - (w/2F)
-                val y1 = cy - (h/2F)
-                val x2 = cx + (w/2F)
-                val y2 = cy + (h/2F)
+                val x1 = cx - (w / 2F)
+                val y1 = cy - (h / 2F)
+                val x2 = cx + (w / 2F)
+                val y2 = cy + (h / 2F)
                 if (x1 < 0F || x1 > 1F) continue
                 if (y1 < 0F || y1 > 1F) continue
                 if (x2 < 0F || x2 > 1F) continue
                 if (y2 < 0F || y2 > 1F) continue
 
                 val maskWeight = mutableListOf<Float>()
-                while (currentInd < numChannel){
+                while (currentInd < numChannel) {
                     maskWeight.add(array[arrayIdx])
                     currentInd++
                     arrayIdx += numElements
@@ -266,17 +337,18 @@ class InstanceSegmentation(
                 )
             }
         }
+        Log.e("OutputList:", output0List.size.toString())
 
         if (output0List.isEmpty()) return null
 
         return applyNMS(output0List)
     }
 
-    private fun applyNMS(output0List: List<Output0>) : MutableList<Output0> {
+    private fun applyNMS(output0List: List<Output0>): MutableList<Output0> {
         val sortedBoxes = output0List.sortedByDescending { it.cnf }.toMutableList()
         val selectedBoxes = mutableListOf<Output0>()
 
-        while(sortedBoxes.isNotEmpty()) {
+        while (sortedBoxes.isNotEmpty()) {
             val first = sortedBoxes.first()
             selectedBoxes.add(first)
             sortedBoxes.remove(first)
@@ -306,11 +378,43 @@ class InstanceSegmentation(
     }
 
     private fun preProcess(frame: Bitmap): Array<ByteBuffer> {
-        val resizedBitmap = Bitmap.createScaledBitmap(frame, tensorWidth, tensorHeight, false)
+        Log.d("Model:", " bitmap before scaling:" + frame.height + "::" + frame.width)
+//        val resizedBitmap = addPaddingToBitmap(frame)
+        val resizedBitmap = Bitmap.createScaledBitmap(frame,tensorWidth,tensorHeight,false)
+        Log.d(
+            "Model:",
+            " bitmap after scaling:" + resizedBitmap.height + "::" + resizedBitmap.width
+        )
+//        Utils.saveToDevice(context, resizedBitmap, "ResizedBitmap.png")
         val tensorImage = TensorImage(INPUT_IMAGE_TYPE)
+        Log.e("Model:", "Tensor Image object created")
         tensorImage.load(resizedBitmap)
+        Log.d("Model:", "Loaded input image into Tensor")
         val processedImage = imageProcessor.process(tensorImage)
+        Log.d("Model:", "Processed Image obtained")
         return arrayOf(processedImage.buffer)
+    }
+
+    private fun addPaddingToBitmap(frame: Bitmap): Bitmap {
+        val bitmap = Bitmap.createBitmap(tensorWidth, tensorHeight, frame.config)
+
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.GRAY)
+
+        //Calculate the scaling factor for generic resizing
+        val scaleFactor =
+            min(tensorWidth.toFloat() / frame.width, tensorHeight.toFloat() / tensorHeight)
+
+        val newWidth = frame.width * scaleFactor
+        val newHeight = frame.height * scaleFactor
+
+        val xOffset = (tensorWidth - newWidth) / 2
+        val yOffset = (tensorHeight - newHeight) / 2
+
+        val destRect = RectF(xOffset, yOffset, xOffset + newWidth, yOffset + newHeight)
+
+        canvas.drawBitmap(frame, null, destRect, null)
+        return bitmap
     }
 
     companion object {
@@ -318,7 +422,7 @@ class InstanceSegmentation(
         private const val INPUT_STANDARD_DEVIATION = 255f
         private val INPUT_IMAGE_TYPE = DataType.FLOAT32
         private val OUTPUT_IMAGE_TYPE = DataType.FLOAT32
-        private const val CONFIDENCE_THRESHOLD = 0.3F
+        private const val CONFIDENCE_THRESHOLD = 0.5F
         private const val IOU_THRESHOLD = 0.5F
     }
 }
