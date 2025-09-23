@@ -17,6 +17,9 @@ import com.surendramaran.yolov8_instancesegmentation.utils.Utils
 import com.surendramaran.yolov8_instancesegmentation.utils.Utils.clone
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
+import org.tensorflow.lite.gpu.CompatibilityList
+import org.tensorflow.lite.gpu.GpuDelegate
+import org.tensorflow.lite.gpu.GpuDelegateFactory
 import org.tensorflow.lite.support.common.FileUtil
 import org.tensorflow.lite.support.common.ops.CastOp
 import org.tensorflow.lite.support.common.ops.NormalizeOp
@@ -33,6 +36,7 @@ class InstanceSegmentation(
     private val smoothnessKernel: Int = 50,
     private val message: (String) -> Unit
 ) {
+    private lateinit var tempMask: Array<IntArray>
     private var interpreter: Interpreter
     private var labels = mutableListOf<String>()
 
@@ -65,11 +69,17 @@ class InstanceSegmentation(
 //            }
 //        }
 
-        val options = Interpreter.Options()
-        options.setNumThreads(2)
         this.context = context
         val model = FileUtil.loadMappedFile(context, modelPath)
-        interpreter = Interpreter(model, options)
+        val compatibilityList = CompatibilityList()
+        val gpuOptions: GpuDelegateFactory.Options = compatibilityList.bestOptionsForThisDevice
+        if (compatibilityList.isDelegateSupportedOnThisDevice) {
+            interpreter = Interpreter(model, Interpreter.Options().addDelegate(GpuDelegate(gpuOptions)))
+        } else {
+            val options = Interpreter.Options()
+            options.setNumThreads(4)
+            interpreter = Interpreter(model, options)
+        }
 
         labels.addAll(extractNamesFromMetadata(model))
         if (labels.isEmpty()) {
@@ -178,11 +188,12 @@ class InstanceSegmentation(
         var postProcessTime = System.currentTimeMillis()
 
         val bestBoxes = bestBox(coordinatesBuffer.floatArray) ?: run {
-            onFailure("No object detected", GetTime(
-                preProcessTime = preProcessTime,
-                inferenceTime = interfaceTime,
-                postProcessTime = 0
-            )
+            onFailure(
+                "No object detected", GetTime(
+                    preProcessTime = preProcessTime,
+                    inferenceTime = interfaceTime,
+                    postProcessTime = 0
+                )
             )
             return
         }
@@ -192,7 +203,8 @@ class InstanceSegmentation(
         val segmentationResults = bestBoxes.map {
             SegmentationResult(
                 box = it,
-                mask = getFinalMask(frame.width, frame.height, it, maskProto, smoothEdges)
+                mask = getFinalMask(frame.width, frame.height, it, maskProto, smoothEdges),
+                points = getContourPoints(tempMask)
             )
         }
 
@@ -208,6 +220,53 @@ class InstanceSegmentation(
                 results = segmentationResults,
             )
         )
+    }
+
+    private fun getContourPoints(tempMask: Array<IntArray>): List<Point> {
+        val list = findContourPoints(tempMask, tensorWidth, tensorHeight)
+        Log.d("DouglasP cker", "Raw contour points: ${list.size}")
+
+        // Step 2: Order points to form continuous boundary
+        val orderedPoints = orderContourPoints(list)
+
+        // Step 3: Close contour (important for polygon)
+        val closedContour = closeContour(orderedPoints)
+
+        Log.d("DouglasP cker", "Ordered contour points: ${closedContour.size}")
+
+        // Step 4: Calculate optimal epsilon
+        val epsilon = calculateOptimalEpsilon(closedContour, 0.02)
+
+        Log.d("DouglasP cker", "Calculated epsilon: $epsilon")
+
+        // Step 5: Apply Douglas-Peucker simplification
+        val simplifiedPoints = douglasPeucker(closedContour, epsilon)
+        return simplifiedPoints
+    }
+
+    private fun orderContourPoints(contourPoints: List<Point>): List<Point> {
+        if (contourPoints.size < 3) return contourPoints
+
+        // Find starting point (leftmost, then topmost)
+        val startPoint = contourPoints.minWith(compareBy<Point> { it.x }.thenBy { it.y })
+
+        // Order points by angle from start point (clockwise)
+        val centroid = Point(
+            contourPoints.sumOf { it.x } / contourPoints.size,
+            contourPoints.sumOf { it.y } / contourPoints.size
+        )
+
+        return contourPoints.sortedBy { point ->
+            Math.atan2(point.y - centroid.y, point.x - centroid.x)
+        }
+    }
+
+    private fun closeContour(orderedPoints: List<Point>): List<Point> {
+        return if (orderedPoints.isNotEmpty() && orderedPoints.first() != orderedPoints.last()) {
+            orderedPoints + orderedPoints.first() // Add first point at end to close the loop
+        } else {
+            orderedPoints
+        }
     }
 
     private fun getFinalMask(
@@ -245,7 +304,6 @@ class InstanceSegmentation(
             val smooth = scaledMask.scaleMask(640, smoothHeight)
             scaledMask = smooth.smooth(smoothnessKernel)
         }
-
         var mask = scaledMask.scaleMask(width, height)
         val height = mask.size
         val width = mask[0].size
@@ -265,7 +323,113 @@ class InstanceSegmentation(
             }
         }
 //        Utils.saveToDevice(context, bitmap, "Final Mask.png")
-        return scaledMask.scaleMask(width, height)
+        tempMask = scaledMask.scaleMask(tensorWidth, tensorHeight)
+        tempWidth = width
+        tempHeight = height
+        return tempMask
+    }
+
+    private fun calculateOptimalEpsilon(
+        contourPoints: List<Point>,
+        percentage: Double = 0.02
+    ): Double {
+        val perimeter = calculatePerimeter(contourPoints)
+        return percentage * perimeter
+    }
+
+    private fun calculatePerimeter(points: List<Point>): Double {
+        if (points.size < 2) return 0.0
+
+        var perimeter = 0.0
+        for (i in 0 until points.size - 1) {
+            perimeter += distance(points[i], points[i + 1])
+        }
+
+        return perimeter
+    }
+
+    private var tempWidth: Int = 640
+    private var tempHeight: Int = 480
+
+    private fun douglasPeucker(points: List<Point>, epsilon: Double): List<Point> {
+        if (points.size <= 3) return points
+
+        val first = points.first()
+        val last = points.last()
+        var maxDistance = 0.0
+        var maxIndex = 0
+
+        // Find point with maximum perpendicular distance from line segment
+        for (i in 1 until points.size - 1) {
+            val distance = perpendicularDistance(points[i], first, last)
+            if (distance > maxDistance) {
+                maxDistance = distance
+                maxIndex = i
+            }
+        }
+
+        return if (maxDistance > epsilon) {
+            // Recursively simplify both segments
+            val leftSegment = douglasPeucker(points.subList(0, maxIndex + 1), epsilon)
+            val rightSegment = douglasPeucker(points.subList(maxIndex, points.size), epsilon)
+
+            // Combine segments (remove duplicate middle point)
+            leftSegment.dropLast(1) + rightSegment
+        } else {
+            // Segment is simple enough - return endpoints
+            listOf(first, last)
+        }
+    }
+
+    private fun perpendicularDistance(point: Point, lineStart: Point, lineEnd: Point): Double {
+        val dx = lineEnd.x - lineStart.x
+        val dy = lineEnd.y - lineStart.y
+
+        // Handle degenerate case (line is actually a point)
+        if (dx == 0.0 && dy == 0.0) {
+            return distance(point, lineStart)
+        }
+
+        // Calculate perpendicular distance using cross product formula
+        val numerator =
+            Math.abs(dy * point.x - dx * point.y + lineEnd.x * lineStart.y - lineEnd.y * lineStart.x)
+        val denominator = Math.sqrt(dx * dx + dy * dy)
+
+        return numerator / denominator
+    }
+
+    private fun distance(p1: Point, p2: Point): Double {
+        val dx = p1.x - p2.x
+        val dy = p1.y - p2.y
+        return Math.sqrt(dx * dx + dy * dy)
+    }
+
+    private fun findContourPoints(mask: Array<IntArray>, width: Int, height: Int): List<Point> {
+        val contourPoints = mutableListOf<Point>()
+
+        for (y in 1 until height - 1) {
+            for (x in 1 until width - 1) {
+                if (mask[y][x] == 1) {
+                    // Check if this is a boundary pixel (has at least one background neighbor)
+                    val hasBackgroundNeighbor = listOf(
+                        mask[y - 1][x],
+                        mask[y + 1][x],
+                        mask[y][x - 1],
+                        mask[y][x + 1],     // 4-neighbors
+                        mask[y - 1][x - 1],
+                        mask[y - 1][x + 1],
+                        mask[y + 1][x - 1],
+                        mask[y + 1][x + 1] // diagonal neighbors
+                    ).any { it == 0 }
+
+                    if (hasBackgroundNeighbor) {
+                        contourPoints.add(Point(x.toDouble(), y.toDouble()))
+                    }
+                }
+            }
+        }
+
+        return contourPoints
     }
 
     private fun reshapeMaskOutput(floatArray: FloatArray): List<Array<FloatArray>> {
@@ -379,8 +543,8 @@ class InstanceSegmentation(
 
     private fun preProcess(frame: Bitmap): Array<ByteBuffer> {
         Log.d("Model:", " bitmap before scaling:" + frame.height + "::" + frame.width)
-//        val resizedBitmap = addPaddingToBitmap(frame)
-        val resizedBitmap = Bitmap.createScaledBitmap(frame,tensorWidth,tensorHeight,false)
+        val resizedBitmap = addPaddingToBitmap(frame)
+//        val resizedBitmap = Bitmap.createScaledBitmap(frame,tensorWidth,tensorHeight,false)
         Log.d(
             "Model:",
             " bitmap after scaling:" + resizedBitmap.height + "::" + resizedBitmap.width
@@ -403,7 +567,7 @@ class InstanceSegmentation(
 
         //Calculate the scaling factor for generic resizing
         val scaleFactor =
-            min(tensorWidth.toFloat() / frame.width, tensorHeight.toFloat() / tensorHeight)
+            min(tensorWidth.toFloat() / frame.width, tensorHeight.toFloat() / frame.height)
 
         val newWidth = frame.width * scaleFactor
         val newHeight = frame.height * scaleFactor

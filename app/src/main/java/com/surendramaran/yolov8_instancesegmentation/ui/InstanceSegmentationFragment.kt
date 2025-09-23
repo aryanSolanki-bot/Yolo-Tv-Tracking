@@ -215,7 +215,8 @@ class InstanceSegmentationFragment : Fragment() {
                         original = rotatedBitmap,
                         success = success,
                         isSeparateOut = viewModel.isSeparateOutChecked,
-                        isMaskOut = viewModel.isMaskOutChecked
+                        isMaskOut = viewModel.isMaskOutChecked,
+                        true
                     ).firstOrNull()
 
                     outputBitmap?.let {
@@ -326,7 +327,8 @@ class InstanceSegmentationFragment : Fragment() {
             original = original,
             success = success,
             isSeparateOut = viewModel.isSeparateOutChecked,
-            isMaskOut = viewModel.isMaskOutChecked
+            isMaskOut = viewModel.isMaskOutChecked,
+            true
         )
 
         requireActivity().runOnUiThread {

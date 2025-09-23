@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.surendramaran.yolov8_instancesegmentation.R
@@ -26,8 +27,57 @@ class DrawImages(private val context: Context) {
         currentColorBox = (currentColorBox + 1) % boxColor.size
         return color
     }
+    private fun drawPolygon(
+        canvas: Canvas,
+        points: List<Point>,
+        context: Context,
+    ) {
+        if (points.size < 3) return
 
-    fun invoke(original: Bitmap, success: Success, isSeparateOut: Boolean, isMaskOut: Boolean) : List<Pair<Bitmap, Bitmap?>> {
+        // Create path from polygon points
+        val path = Path()
+        path.moveTo(points[0].x.toFloat(), points[0].y.toFloat())
+
+        for (i in 1 until points.size) {
+            path.lineTo(points[i].x.toFloat(), points[i].y.toFloat())
+        }
+        path.close()
+
+        // Paint for filled polygon
+        val fillPaint = Paint().apply {
+            color = applyTransparentOverlayColor(R.color.overlay_green)
+            style = Paint.Style.FILL
+            isAntiAlias = true
+        }
+
+        // Paint for polygon outline
+        val strokePaint = Paint().apply {
+            color = R.color.overlay_green
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+            isAntiAlias = true
+        }
+
+        // Paint for corner points
+        val cornerPaint = Paint().apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+            isAntiAlias = true
+        }
+
+        // Draw filled polygon
+        canvas.drawPath(path, fillPaint)
+
+        // Draw polygon outline
+        canvas.drawPath(path, strokePaint)
+
+        // Draw corner points (optional)
+        for (point in points) {
+            canvas.drawCircle(point.x.toFloat(), point.y.toFloat(), 4f, cornerPaint)
+        }
+    }
+
+    fun invoke(original: Bitmap, success: Success, isSeparateOut: Boolean, isMaskOut: Boolean,usePolygon:Boolean) : List<Pair<Bitmap, Bitmap?>> {
         Log.e("Model:","Check flags: isSeparateOut->"+isSeparateOut+" "+"isMaskOut:"+isMaskOut)
         if (isSeparateOut) {
              if (isMaskOut) {
@@ -43,7 +93,11 @@ class DrawImages(private val context: Context) {
 
                 return success.results.map {
                     val new = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                    applyTransparentOverlay(context, new, it, R.color.overlay_pink)
+                    if(usePolygon) {
+                        drawPolygon(Canvas(new),it.points,context)
+                    } else {
+                        applyTransparentOverlay(context, new, it, R.color.overlay_pink)
+                    }
                     Pair(original, new)
                 }
             }
@@ -68,7 +122,11 @@ class DrawImages(private val context: Context) {
 
                 val combined = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 results.forEach {
-                    applyTransparentOverlay(context, combined, it, colorPairs[it.box.cls] ?: R.color.primary)
+                    if(usePolygon) {
+                        drawPolygon(Canvas(combined),it.points,context)
+                    } else {
+                        applyTransparentOverlay(context, combined, it, R.color.overlay_pink)
+                    }
                 }
                 return listOf(Pair(original, combined))
             }

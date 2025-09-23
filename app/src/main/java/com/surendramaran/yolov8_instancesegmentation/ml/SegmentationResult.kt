@@ -2,7 +2,8 @@ package com.surendramaran.yolov8_instancesegmentation.ml
 
 data class SegmentationResult(
     val box: Output0,
-    val mask: Array<IntArray>
+    val mask: Array<IntArray>,
+    val points:List<Point>
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
